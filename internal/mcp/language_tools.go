@@ -20,7 +20,7 @@ func registerLanguageTools(srv *server.MCPServer) {
 	srv.AddTool(basemcp.NewTool("language_detect",
 		readsLocal,
 		basemcp.WithDescription("Detect language profiles for repo-relative paths before building an edit/test workflow."),
-		basemcp.WithArray("paths", basemcp.Description("Repo-relative file paths.")),
+		basemcp.WithArray("paths", basemcp.WithStringItems(), basemcp.Description("Repo-relative file paths.")),
 	), func(_ context.Context, req basemcp.CallToolRequest) (*basemcp.CallToolResult, error) {
 		var args struct {
 			Paths []string `json:"paths"`

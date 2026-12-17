@@ -98,6 +98,7 @@ func (r *WorkflowRegistry) Start(runner *Runner, req WorkflowRequest) WorkflowRu
 		done: make(chan struct{}),
 	}
 	r.mu.Lock()
+	started := rec.run
 	r.runs[id] = rec
 	r.order = append(r.order, id)
 	r.pruneLocked()
@@ -119,7 +120,7 @@ func (r *WorkflowRegistry) Start(runner *Runner, req WorkflowRequest) WorkflowRu
 		rec.run.Result = &result
 	}()
 
-	return rec.run
+	return started
 }
 
 // Get returns a snapshot of the current record for id.
@@ -136,6 +137,12 @@ func (r *WorkflowRegistry) Get(id string) (WorkflowRun, bool) {
 // WaitFor returns a snapshot of the record for id, blocking up to timeout for
 // the run to finish; a non-positive timeout returns the snapshot immediately.
 func (r *WorkflowRegistry) WaitFor(id string, timeout time.Duration) (WorkflowRun, bool) {
+	return r.WaitForContext(context.Background(), id, timeout)
+}
+
+// WaitForContext stops waiting when the caller leaves. It returns the latest
+// snapshot, including the handle needed to resume, without cancelling the run.
+func (r *WorkflowRegistry) WaitForContext(ctx context.Context, id string, timeout time.Duration) (WorkflowRun, bool) {
 	r.mu.Lock()
 	rec, ok := r.runs[id]
 	r.mu.Unlock()
@@ -144,9 +151,10 @@ func (r *WorkflowRegistry) WaitFor(id string, timeout time.Duration) (WorkflowRu
 	}
 	if timeout > 0 {
 		timer := time.NewTimer(timeout)
+		defer timer.Stop()
 		select {
+		case <-ctx.Done():
 		case <-rec.done:
-			timer.Stop()
 		case <-timer.C:
 		}
 	}

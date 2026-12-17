@@ -281,15 +281,17 @@ func New(cfg *config.Config) *server.MCPServer {
 
 // NewForRepository constructs the startup tool surface for one local repository.
 func NewForRepository(cfg *config.Config, repoPath string) *server.MCPServer {
+	deps := &Server{cfg: cfg, secretMask: buildSecretMask(cfg)}
+	// Resources and prompts are advertised automatically when guidance
+	// registers them. The tool set is fixed for the lifetime of this process.
 	srv := server.NewMCPServer(
 		"mcp-ai-helper",
 		serverVersion(),
 		server.WithToolCapabilities(false),
-		server.WithResourceCapabilities(false, false),
-		server.WithPromptCapabilities(false),
+		server.WithInputSchemaValidation(),
+		server.WithToolHandlerMiddleware(deps.toolErrors),
 	)
 
-	deps := &Server{cfg: cfg, secretMask: buildSecretMask(cfg)}
 	jiraOn := cfg.Integrations.Jira != nil && cfg.Integrations.Jira.IsEnabledForRepository(repoPath)
 	confluenceOn := cfg.Integrations.Confluence != nil && cfg.Integrations.Confluence.IsEnabledForRepository(repoPath)
 	deps.jiraClient, deps.jiraClientErr = buildJiraClient(cfg, repoPath)

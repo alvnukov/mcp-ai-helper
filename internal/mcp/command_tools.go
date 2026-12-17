@@ -130,8 +130,8 @@ func registerCommandTools(srv *server.MCPServer, deps *Server) {
 		basemcp.WithString("repo_path", basemcp.Description("Repository root. Required for run and health; optional for list.")),
 		basemcp.WithString("cwd", basemcp.Description("Optional repo-relative working directory (run action).")),
 		basemcp.WithString("command_id", basemcp.Description("Command ID. Required for abort, get, filter.")),
-		basemcp.WithString("mode", basemcp.Description("Mode for get: status, result, tail, or evidence.")),
-		basemcp.WithString("status", basemcp.Description("Status filter for list: running, ok, error.")),
+		basemcp.WithString("mode", basemcp.Enum("status", "result", "tail", "evidence"), basemcp.Description("get: result (default) or a compact view of status, output tails or evidence.")),
+		basemcp.WithString("status", basemcp.Enum("running", "ok", "failed", "timeout", "aborted"), basemcp.Description("Command status filter for list.")),
 		basemcp.WithNumber("limit", basemcp.Description("Max entries for list (default 50, max 200).")),
 		basemcp.WithNumber("timeout_seconds", basemcp.Description("Execution timeout in seconds (run action).")),
 		basemcp.WithNumber("mcp_wait_seconds", basemcp.Description("MCP wait budget before returning running + command_id (run action).")),
@@ -258,7 +258,43 @@ func commandActionGet(ctx context.Context, req basemcp.CallToolRequest, deps *Se
 	if err != nil {
 		return basemcp.NewToolResultError(err.Error()), nil
 	}
-	return structured(result)
+	return commandView(result, args.Mode)
+}
+
+// Keep the original full reply as the default. For compact views retain the
+// command handle and terminal state so the caller can always resume a wait.
+func commandView(result command.Result, mode string) (*basemcp.CallToolResult, error) {
+	if mode == "" || mode == "result" {
+		return structured(result)
+	}
+	view := map[string]interface{}{
+		"command_id": result.CommandID, "status": result.Status,
+		"exit_code": result.ExitCode, "duration_ms": result.DurationMS,
+	}
+	if result.NextCall != nil {
+		view["next_call"] = result.NextCall
+	}
+	switch mode {
+	case "status":
+		// Status never includes command output.
+	case "tail":
+		view["stdout_tail"] = result.StdoutTail
+		view["stderr_tail"] = result.StderrTail
+		view["truncated"] = result.Truncated
+	case "evidence":
+		view["evidence_lines"] = result.EvidenceLines
+	default:
+		return basemcp.NewToolResultError("mode must be status, result, tail or evidence"), nil
+	}
+	if mode != "status" {
+		if len(result.FailureMarkers) != 0 {
+			view["failure_markers"] = result.FailureMarkers
+		}
+		if len(result.FilteredLines) != 0 {
+			view["filtered_lines"] = result.FilteredLines
+		}
+	}
+	return structured(view)
 }
 
 func commandActionFilter(_ context.Context, req basemcp.CallToolRequest, deps *Server) (*basemcp.CallToolResult, error) {

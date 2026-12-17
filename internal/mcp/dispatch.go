@@ -22,6 +22,36 @@ import (
 // worked, which is what lets a model fix the call on its next attempt instead of
 // guessing at a surface it cannot see.
 
+// toolErrors keeps execution failures in tools/call results. The SDK owns
+// protocol errors (including unknown tools). Never echo a panic payload.
+func (s *Server) toolErrors(next server.ToolHandlerFunc) server.ToolHandlerFunc {
+	return func(ctx context.Context, req basemcp.CallToolRequest) (out *basemcp.CallToolResult, err error) {
+		defer func() {
+			if recover() != nil {
+				out = basemcp.NewToolResultError("internal tool failure")
+				err = nil
+			}
+		}()
+		out, err = next(ctx, req)
+		if err != nil {
+			return basemcp.NewToolResultError(s.sanitize(err.Error())), nil
+		}
+		if out == nil {
+			return basemcp.NewToolResultError("missing tool result"), nil
+		}
+		if out.IsError {
+			for i, block := range out.Content {
+				if text, ok := basemcp.AsTextContent(block); ok {
+					masked := *text
+					masked.Text = s.sanitize(text.Text)
+					out.Content[i] = masked
+				}
+			}
+		}
+		return out, nil
+	}
+}
+
 // actionHandler serves one action of a merged tool.
 type actionHandler func(context.Context, basemcp.CallToolRequest) (*basemcp.CallToolResult, error)
 

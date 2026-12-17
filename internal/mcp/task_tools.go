@@ -43,13 +43,13 @@ func registerTaskTools(srv *server.MCPServer, deps *Server) {
 		basemcp.WithString("model_level", basemcp.Description("Minimum model level: low, medium, high, very_high.")),
 		basemcp.WithString("body", basemcp.Description("Task description.")),
 		basemcp.WithString("parent_id", basemcp.Description("Optional parent task id for hierarchy.")),
-		basemcp.WithArray("tags", basemcp.Description("Optional tags.")),
-		basemcp.WithArray("acceptance_criteria", basemcp.Description("Structured completion criteria.")),
-		basemcp.WithArray("verification_plan", basemcp.Description("Structured verification steps.")),
+		basemcp.WithArray("tags", basemcp.WithStringItems(), basemcp.Description("Optional tags.")),
+		basemcp.WithArray("acceptance_criteria", basemcp.WithStringItems(), basemcp.Description("Structured completion criteria.")),
+		basemcp.WithArray("verification_plan", basemcp.WithStringItems(), basemcp.Description("Structured verification steps.")),
 		basemcp.WithArray("tasks", basemcp.Items(taskUpsertItemSchema()), basemcp.Description("Batch upsert task array. Each item requires id and title.")),
 		basemcp.WithBoolean("close_missing", basemcp.Description("Batch: close active tasks omitted from the batch.")),
 		basemcp.WithString("missing_status", basemcp.Description("Batch: status for omitted tasks.")),
-		basemcp.WithString("active_statuses", basemcp.Description("Batch: statuses considered active for close_missing.")),
+		basemcp.WithArray("active_statuses", basemcp.WithStringItems(), basemcp.Description("Batch: statuses considered active for close_missing.")),
 	), dispatch(deps, "task", taskActions))
 }
 

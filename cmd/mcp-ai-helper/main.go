@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -65,16 +66,10 @@ func serve() {
 	}
 	srv := mcpserver.NewForRepository(cfg, repoPath)
 
-	go func() {
-		sig := make(chan os.Signal, 1)
-		signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
-		<-sig
-		signal.Stop(sig)
-		fmt.Fprintf(os.Stderr, "mcp-ai-helper: received signal, shutting down\n")
-		os.Exit(0)
-	}()
-
-	if err := server.ServeStdio(srv); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	err = server.NewStdioServer(srv).Listen(ctx, os.Stdin, os.Stdout)
+	stop()
+	if err != nil && !errors.Is(err, context.Canceled) {
 		fmt.Fprintf(os.Stderr, "serve stdio: %v\n", err)
 		os.Exit(1)
 	}

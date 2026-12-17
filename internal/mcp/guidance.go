@@ -33,19 +33,28 @@ func withToolDiscoveryGuidance(guidance string) string {
 	return guidance + "\n\n" + toolDiscoveryGuidance
 }
 
-func toolManifest(srv *server.MCPServer) map[string]any {
-	names := make([]string, 0, len(srv.ListTools()))
-	for name := range srv.ListTools() {
+func toolNames(srv *server.MCPServer) []string {
+	tools := srv.ListTools()
+	names := make([]string, 0, len(tools))
+	for name := range tools {
 		names = append(names, name)
 	}
 	sort.Strings(names)
+	return names
+}
+
+func toolManifest(srv *server.MCPServer) map[string]any {
+	names := toolNames(srv)
 	return map[string]any{"count": len(names), "tools": names}
 }
 
 func registerGuidance(srv *server.MCPServer, deps *Server) {
 	guidanceText := func() string {
 		cfg, _, _, _, _ := deps.loadDeps()
-		return currentGuidance(cfg)
+		// Reloading configuration does not change registrations mid-session.
+		// Use the actual tool set even when the next startup will differ.
+		return "Available tools in this process: " + strings.Join(toolNames(srv), ", ") +
+			". Apply the guidance below only for listed tools. If a required tool is absent, report surface_mismatch and check enabled layers before restarting.\n\n" + currentGuidance(cfg)
 	}
 	srv.AddTool(basemcp.NewTool("assistant_guidance",
 		readsLocal,

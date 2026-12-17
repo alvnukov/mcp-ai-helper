@@ -222,9 +222,9 @@ func registerJiraTools(srv *server.MCPServer, deps *Server) {
 		basemcp.WithString("summary", basemcp.Description("New summary.")),
 		basemcp.WithString("description", basemcp.Description("New description.")),
 		basemcp.WithString("priority", basemcp.Description("Priority name, e.g. High, Medium, Low.")),
-		basemcp.WithArray("labels", basemcp.Description("Replacement labels array.")),
-		basemcp.WithArray("components", basemcp.Description("Component names.")),
-		basemcp.WithArray("fix_versions", basemcp.Description("Fix version names.")),
+		basemcp.WithArray("labels", basemcp.WithStringItems(), basemcp.Description("Replacement labels array.")),
+		basemcp.WithArray("components", basemcp.WithStringItems(), basemcp.Description("Component names.")),
+		basemcp.WithArray("fix_versions", basemcp.WithStringItems(), basemcp.Description("Fix version names.")),
 		basemcp.WithObject("custom_fields", basemcp.Description("Fields to set. Dotted keys (com.railsware.SmartChecklist.checklist) write to entity property API — use this for Smart Checklist. Plain keys (customfield_12345) use standard issue update. Checklist format: '- item' = unchecked, '+ item' = checked.")),
 	), func(ctx context.Context, req basemcp.CallToolRequest) (*basemcp.CallToolResult, error) {
 		var args jiraUpdateRequest

@@ -168,30 +168,33 @@ the handlers, so it cannot drift from what the server will answer.
 | `command` | `run`, `get`, `filter`, `list`, `abort`, `cleanup`, `health` |
 | `git` | `status`, `diff`, `commit`; with the `git_advanced` layer also `log`, `log_diff`, `blame`, `stash_list`, `branch_list`, `remote_list`, `tag_list`, `prepare_task_worktree` |
 | `task` | `current`, `get`, `list`, `search`, `upsert`, `set_status`, `batch_upsert`, `delete` |
-| `run` | `pipeline`, `workflow`, `schema` |
+| `run` | `pipeline`, `workflow`, `workflow_status`, `schema` |
 
-Alongside them:
+The always available tools are `file`, `edit`, `git`, `note`, `language_profiles`
+and `language_detect`, plus `config_allow_repository` for integration setup.
+Other tools depend on the startup configuration and repository.
 
-- guidance — `assistant_guidance`, `server_setup_guidance`, `tool_manifest`
-- config — `config_schema`, `config_read`, `config_option_set`, `config_option_reset`, `config_reload`
-- models — `list_models`, `query_model`
-- language — `language_profiles`, `language_detect`
-- planning — `plan_task_execution`, `task_packet`, `reasoning_patterns`
-- health — `health`
-- task registry — `task_registry_init`
+- `guidance` exposes `assistant_guidance`, `server_setup_guidance`, `tool_manifest`, the guidance resource and the prompt.
+- `commands`, `workflows` and `tasks` expose `command`, `run` and `task` respectively.
+- `models` exposes `health`, `list_models` and `query_model`. Config tools (including `task_registry_init`) follow models or Jira / Confluence integrations allowed for the startup repository.
+- Optional groups include `git_advanced`, `task_advanced`, `task_ui`, `web`, `issues`, `lake`, `config_advanced`, Jira and Confluence.
 
-And behind opt-in layers:
+Use `tools/list` for the current inventory. With guidance enabled, `tool_manifest`
+returns the same names. Restart the stdio process after changing layers.
+`config_reload` refreshes dependencies and leaves the registered tools unchanged.
 
-- `task_advanced` — `task_graph`, `task_context`, `task_export`
-- `task_ui` — `task_ui_start`, `task_ui_stop`
-- `web` — `web_search`, `web_fetch`, `fetched_doc_find`, `fetched_doc_read`
-- `issues` — `issue_add`, `issue_list`, `issue_accept`
-- `lake` — `lake_smoke`, `lake_init`
-- `config_advanced` — `feature_list`, `feature_get`, `feature_enable`, `feature_disable`, `feature_reset`
-- `jira` / Confluence integrations — `jira_*`, `conf_*`
+The stdio server supports the [MCP 2026-07-28 discovery protocol](https://modelcontextprotocol.io/specification/2026-07-28/server/discover)
+and the legacy `initialize` handshake. Send version and client metadata on each
+modern request. Invalid arguments and execution failures use `isError` in
+`tools/call`. Unknown tools return JSON-RPC errors. Successful tool payloads
+remain compact JSON text for clients that only read `content`.
 
-Call `tool_manifest` for the surface the running server actually exposes; a
-hardcoded list in a prompt goes stale, this one does not.
+`run` needs `repo_path` for `pipeline` and `workflow`. Calling `schema` or
+`workflow_status` needs no repository. Cancelling an outstanding wait does not
+stop a detached workflow. Keep its `workflow_id` and query the same process.
+`command` with `action=get` defaults to `mode=result`. Use `status` for state
+without output, `tail` for stdout and stderr tails, or `evidence` for selected
+diagnostic lines. For `file` with `action=list`, omit `path` to list `repo_path`.
 
 The server is intentionally policy-first. Local tools require `repo_path` from the caller; command `cwd` and file `path` are interpreted as repo-relative where applicable. It refuses unsafe command working directories, hash-mismatched file edits, repo path escapes, and broad git staging.
 

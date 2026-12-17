@@ -40,11 +40,6 @@ func newObsidianTaskBackend(dir string) taskBackend {
 	return &obsidianTaskBackend{dir: dir, state: &obsidianScanState{}}
 }
 
-// NewObsidianTaskBackend creates a task backend rooted at an Obsidian notes directory.
-func NewObsidianTaskBackend(dir string) taskBackend {
-	return newObsidianTaskBackend(dir)
-}
-
 // dirFor resolves the configured registry directory for one operation. A
 // relative directory (for example the obsidian-tasks default) resolves
 // against the repo the operation targets instead of the server working

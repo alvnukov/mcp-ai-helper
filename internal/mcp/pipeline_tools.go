@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	basemcp "github.com/mark3labs/mcp-go/mcp"
@@ -21,9 +22,17 @@ func registerPipelineTools(srv *server.MCPServer, deps *Server) {
 	}
 	srv.AddTool(basemcp.NewTool("run",
 		runsCommands,
-		basemcp.WithDescription("Run pipelines and workflows. Required: action, repo_path (except schema). Actions: pipeline (command, repo_path, cwd?, env?, vars?, stdin?/stdin_var?, secret_handles?, timeout_seconds?, mcp_wait_seconds?, current_task_id?, task_on_start?, task_on_success?, task_on_failure?, compact_output?) — run command with evidence extraction; workflow (repo_path, steps[], owned_files?, commit_message?, env?, vars?, secret_handles?, mcp_wait_seconds?, current_task_id?, task_on_start?, task_on_success?, task_on_failure?, preview?) — run guarded edits, checks, and optional commit; workflow env/vars apply to every command step (a step's own env/vars merge over them) and write_file content gets {{NAME}} substitution; execution is detached from this call: it waits up to mcp_wait_seconds (default and max 600), then answers running + workflow_id while the workflow keeps going server-side; workflow_status (workflow_id, wait_seconds?) — durable status and final result of a workflow run, blocking up to wait_seconds (max 600) instead of rerunning it; schema () — return valid workflow step types and parameters."),
+		basemcp.WithDescription("Run pipelines and workflows. Required: action. Pass repo_path for pipeline and workflow. Actions: pipeline (command, repo_path, cwd?, env?, vars?, stdin?/stdin_var?, secret_handles?, timeout_seconds?, mcp_wait_seconds?, current_task_id?, task_on_start?, task_on_success?, task_on_failure?, compact_output?) — run command with evidence extraction; workflow (repo_path, steps[], owned_files?, commit_message?, env?, vars?, secret_handles?, mcp_wait_seconds?, current_task_id?, task_on_start?, task_on_success?, task_on_failure?, preview?) — run guarded edits, checks, and optional commit; workflow env/vars apply to every command step (a step's own env/vars merge over them) and write_file content gets {{NAME}} substitution; execution is detached from this call: it waits up to mcp_wait_seconds (default and max 600), then answers running + workflow_id while the workflow keeps going server-side; workflow_status (workflow_id, wait_seconds?) — durable status and final result of a workflow run, blocking up to wait_seconds (max 600) instead of rerunning it; schema () — return valid workflow step types and parameters."),
 		basemcp.WithString("action", basemcp.Required(), actionEnum(runActions)),
-		basemcp.WithString("repo_path", basemcp.Required()),
+		basemcp.WithString("repo_path", basemcp.Description("Required for pipeline and workflow.")),
+		func(t *basemcp.Tool) {
+			t.InputSchema.AdditionalFields = map[string]interface{}{
+				"if": map[string]interface{}{"properties": map[string]interface{}{
+					"action": map[string]interface{}{"enum": []string{"pipeline", "workflow"}},
+				}},
+				"then": map[string]interface{}{"required": []string{"repo_path"}},
+			}
+		},
 		basemcp.WithString("command", basemcp.Description("Shell command (pipeline action).")),
 		basemcp.WithString("cwd", basemcp.Description("Optional repo-relative working directory.")),
 		basemcp.WithNumber("timeout_seconds", basemcp.Description("Optional command timeout in seconds (pipeline action).")),
@@ -55,7 +64,7 @@ func registerPipelineTools(srv *server.MCPServer, deps *Server) {
 				"required": []string{"tool"},
 			}),
 		),
-		basemcp.WithArray("owned_files", basemcp.Description("Repo-relative files the workflow is allowed to modify or commit.")),
+		basemcp.WithArray("owned_files", basemcp.WithStringItems(), basemcp.Description("Repo-relative files the workflow is allowed to modify or commit.")),
 		basemcp.WithString("commit_message", basemcp.Description("Optional commit message used by git workflow steps.")),
 		basemcp.WithBoolean("preview", basemcp.Description("Set to true for dry-run: returns steps that would execute without running them.")),
 	), dispatch(deps, "run", runActions))
@@ -65,6 +74,9 @@ func runActionPipeline(ctx context.Context, req basemcp.CallToolRequest, deps *S
 	var args pipeline.Request
 	if err := bind(req, &args); err != nil {
 		return basemcp.NewToolResultError(err.Error()), nil
+	}
+	if strings.TrimSpace(args.RepoPath) == "" {
+		return basemcp.NewToolResultError("run action=pipeline requires repo_path"), nil
 	}
 	if args.Command == "" {
 		return basemcp.NewToolResultError("run action=pipeline requires command"), nil
@@ -80,7 +92,7 @@ func runActionPipeline(ctx context.Context, req basemcp.CallToolRequest, deps *S
 	return structured(result)
 }
 
-func runActionWorkflow(_ context.Context, req basemcp.CallToolRequest, deps *Server) (*basemcp.CallToolResult, error) {
+func runActionWorkflow(ctx context.Context, req basemcp.CallToolRequest, deps *Server) (*basemcp.CallToolResult, error) {
 	var args struct {
 		pipeline.WorkflowRequest
 		OwnedFiles     []string `json:"owned_files"`
@@ -90,6 +102,9 @@ func runActionWorkflow(_ context.Context, req basemcp.CallToolRequest, deps *Ser
 	}
 	if err := bind(req, &args); err != nil {
 		return basemcp.NewToolResultError(err.Error()), nil
+	}
+	if strings.TrimSpace(args.RepoPath) == "" {
+		return basemcp.NewToolResultError("run action=workflow requires repo_path"), nil
 	}
 	if len(args.OwnedFiles) > 0 && len(args.Commit.Files) == 0 {
 		args.Commit.Files = args.OwnedFiles
@@ -141,8 +156,11 @@ func runActionWorkflow(_ context.Context, req basemcp.CallToolRequest, deps *Ser
 	// request context, and with it every step. Runs are detached onto a
 	// background context and stay addressable by workflow_id afterwards.
 	registry := pipeline.DefaultWorkflowRegistry()
+	if ctx.Err() != nil {
+		return basemcp.NewToolResultError(ctx.Err().Error()), nil
+	}
 	run := registry.Start(pipes, args.WorkflowRequest)
-	final, _ := registry.WaitFor(run.WorkflowID, pipeline.WorkflowWaitBudget(args.MCPWaitSeconds))
+	final, _ := registry.WaitForContext(ctx, run.WorkflowID, pipeline.WorkflowWaitBudget(args.MCPWaitSeconds))
 	if final.FinishedAt == nil {
 		return structured(map[string]any{
 			"status":      "running",
@@ -161,7 +179,7 @@ func runActionWorkflow(_ context.Context, req basemcp.CallToolRequest, deps *Ser
 	return structured(*final.Result)
 }
 
-func runActionWorkflowStatus(_ context.Context, req basemcp.CallToolRequest, _ *Server) (*basemcp.CallToolResult, error) {
+func runActionWorkflowStatus(ctx context.Context, req basemcp.CallToolRequest, _ *Server) (*basemcp.CallToolResult, error) {
 	var args struct {
 		WorkflowID  string `json:"workflow_id"`
 		WaitSeconds int    `json:"wait_seconds"`
@@ -178,7 +196,7 @@ func runActionWorkflowStatus(_ context.Context, req basemcp.CallToolRequest, _ *
 	if args.WaitSeconds > 600 {
 		args.WaitSeconds = 600
 	}
-	run, ok := pipeline.DefaultWorkflowRegistry().WaitFor(args.WorkflowID, time.Duration(args.WaitSeconds)*time.Second)
+	run, ok := pipeline.DefaultWorkflowRegistry().WaitForContext(ctx, args.WorkflowID, time.Duration(args.WaitSeconds)*time.Second)
 	if !ok {
 		return basemcp.NewToolResultError("unknown workflow_id: " + args.WorkflowID), nil
 	}

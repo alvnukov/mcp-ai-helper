@@ -42,7 +42,7 @@ func registerIssueTools(srv *server.MCPServer, deps *Server) {
 		basemcp.WithString("title", basemcp.Required(), basemcp.Description("Short issue title.")),
 		basemcp.WithString("body", basemcp.Description("Feedback details and expected behavior.")),
 		basemcp.WithString("priority", basemcp.Description("Issue priority: low, medium, high, critical.")),
-		basemcp.WithArray("tags", basemcp.Description("Optional additional issue tags.")),
+		basemcp.WithArray("tags", basemcp.WithStringItems(), basemcp.Description("Optional additional issue tags.")),
 	), func(ctx context.Context, request basemcp.CallToolRequest) (*basemcp.CallToolResult, error) {
 		var args issueAddRequest
 		if err := bind(request, &args); err != nil {

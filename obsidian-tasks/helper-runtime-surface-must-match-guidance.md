@@ -1,7 +1,7 @@
 ---
 id: helper-runtime-surface-must-match-guidance
 title: Синхронизировать manifest, layers, schemas и assistant guidance
-status: todo
+status: done
 priority: high
 model_level: medium
 task_type: bug
@@ -21,7 +21,7 @@ verification_plan:
     - Run focused MCP registration/dispatch/guidance tests.
     - Compare tool_manifest for representative layer configurations.
 created_at: "2026-08-01T11:19:08.033982Z"
-updated_at: "2026-08-01T11:19:08.033982Z"
+updated_at: "2026-12-17T16:49:19.195902Z"
 ---
 
 ## Body
